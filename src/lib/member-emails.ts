@@ -2,6 +2,9 @@ import type { BroadcastRecipient } from "@/lib/broadcast-types";
 import type { ClubData, Intervenant, RegistrationApplication } from "@/lib/club-data";
 import { getApplicationDisciplineIds } from "@/lib/dossier-workflow";
 
+/** Membre du bureau (organigramme du site) : seules ces informations servent à l'envoi. */
+export type BureauContact = { id: string; fullName: string; role: string; email: string };
+
 export type MemberEmailAudience = {
   /** `null` ou omis = tous les adhérents approuvés */
   disciplineId?: string | null;
@@ -14,6 +17,12 @@ export type MemberEmailAudience = {
   intervenants?: "include" | "only" | "none";
   /** Un seul intervenant, par son identifiant. Prioritaire sur tout le reste. */
   intervenantId?: string | null;
+  /** Membres du bureau du site (avec ou sans adresse) : nécessaire dès qu'un envoi les concerne. */
+  bureauMembers?: BureauContact[];
+  /** Comme `intervenants`, pour les membres du bureau (qui ne sont pas forcément adhérents). */
+  bureau?: "include" | "only" | "none";
+  /** Un seul membre du bureau, par son identifiant. Prioritaire sur tout le reste. */
+  bureauMemberId?: string | null;
   /**
    * E-mails automatiques (annulation de séance…) : les intervenants n'en reçoivent jamais,
    * même s'ils sont aussi inscrits comme adhérents.
@@ -76,9 +85,12 @@ export function collectApprovedMemberRecipients(
     : null;
   const intervenantId = audience.intervenantId?.trim() || null;
   const intervenantMode = audience.intervenants ?? "none";
+  const bureauMode = audience.bureau ?? "none";
+  const bureauMemberId = audience.bureauMemberId?.trim() || null;
+  const bureauWithEmail = (audience.bureauMembers ?? []).filter((entry) => entry.email.trim().length > 0);
 
   const found = new Map<string, BroadcastRecipient>();
-  const add = (email: string, name: string, kind: "adherent" | "intervenant") => {
+  const add = (email: string, name: string, kind: "adherent" | "intervenant" | "bureau") => {
     const key = normalizeEmail(email);
     const existing = found.get(key);
     if (!existing) {
@@ -94,7 +106,14 @@ export function collectApprovedMemberRecipients(
     return [...found.values()];
   }
 
-  const includeAdherents = intervenantMode !== "only" || Boolean(recipientEmail);
+  if (bureauMemberId) {
+    const entry = bureauWithEmail.find((item) => item.id === bureauMemberId);
+    if (entry) add(entry.email, entry.fullName.trim(), "bureau");
+    return [...found.values()];
+  }
+
+  const includeAdherents =
+    (intervenantMode !== "only" && bureauMode !== "only") || Boolean(recipientEmail);
   if (includeAdherents) {
     const applications = clubData.applications
       .filter(isApprovedApplication)
@@ -126,6 +145,16 @@ export function collectApprovedMemberRecipients(
   if (wantsIntervenants) {
     for (const entry of intervenantsWithEmail(clubData)) {
       add(entry.email, entry.name.trim(), "intervenant");
+    }
+  }
+
+  const wantsBureau =
+    Boolean(recipientEmail) ||
+    bureauMode === "only" ||
+    (bureauMode === "include" && !disciplineId);
+  if (wantsBureau) {
+    for (const entry of bureauWithEmail) {
+      add(entry.email, entry.fullName.trim(), "bureau");
     }
   }
 

@@ -50,8 +50,25 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("recipientEmail")?.trim().toLowerCase() || null;
   const intervenantId = request.nextUrl.searchParams.get("intervenantId")?.trim() || null;
   const onlyIntervenants = request.nextUrl.searchParams.get("intervenants") === "only";
+  const bureauMemberId = request.nextUrl.searchParams.get("bureauMemberId")?.trim() || null;
+  const onlyBureau = request.nextUrl.searchParams.get("bureau") === "only";
 
   const [clubData, siteData] = await Promise.all([readClubData(), readSiteData()]);
+  const bureauMembers = siteData.association.organisation.boardMembers;
+
+  if (bureauMemberId || onlyBureau) {
+    const recipients = collectApprovedMemberRecipients(clubData, {
+      bureau: "only",
+      bureauMemberId,
+      bureauMembers,
+    });
+    return jsonOk({
+      recipientCount: recipients.length,
+      recipients,
+      disciplineId: null,
+      recipientEmail: null,
+    });
+  }
 
   if (intervenantId || onlyIntervenants) {
     const recipients = collectApprovedMemberRecipients(clubData, {
@@ -73,11 +90,14 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // « Tous » (sans filtre) = adhérents + intervenants ; une activité = ses adhérents seulement.
+  // « Tous » (sans filtre) = adhérents + intervenants + bureau ; une activité = ses adhérents seulement.
+  const everyone = !disciplineId && !recipientEmail;
   const recipients = collectApprovedMemberRecipients(clubData, {
     disciplineId,
     recipientEmail,
-    intervenants: disciplineId || recipientEmail ? "none" : "include",
+    intervenants: everyone ? "include" : "none",
+    bureau: everyone ? "include" : "none",
+    bureauMembers,
   });
   const body: BroadcastAudienceResponse & { disciplineId: string | null; recipientEmail: string | null } = {
     recipientCount: recipients.length,
@@ -98,6 +118,9 @@ export async function GET(request: NextRequest) {
       .filter((entry) => entry.email.trim().length > 0)
       .map((entry) => ({ id: entry.id, name: entry.name }))
       .sort((a, b) => a.name.localeCompare(b.name, "fr"));
+    body.bureauMembers = bureauMembers
+      .filter((entry) => entry.email.trim().length > 0)
+      .map((entry) => ({ id: entry.id, name: entry.fullName.trim() || entry.email, role: entry.role.trim() }));
   }
 
   return jsonOk(body);
@@ -119,6 +142,9 @@ export async function POST(request: NextRequest) {
     /** `only` : tous les intervenants. */
     intervenants?: string | null;
     intervenantId?: string | null;
+    /** `only` : tout le bureau. */
+    bureau?: string | null;
+    bureauMemberId?: string | null;
     subject?: string;
     message?: string;
     testToSelf?: boolean;
@@ -142,6 +168,9 @@ export async function POST(request: NextRequest) {
   const intervenantId =
     typeof payload.intervenantId === "string" ? payload.intervenantId.trim() || null : null;
   const onlyIntervenants = payload.intervenants === "only";
+  const bureauMemberId =
+    typeof payload.bureauMemberId === "string" ? payload.bureauMemberId.trim() || null : null;
+  const onlyBureau = payload.bureau === "only";
   const testToSelf = payload.testToSelf === true;
 
   if (!subject || !message) {
@@ -200,21 +229,31 @@ export async function POST(request: NextRequest) {
   }
 
   const clubData = await readClubData();
+  const siteForBureau = await readSiteData();
+  const bureauMembers = siteForBureau.association.organisation.boardMembers;
   const intervenantTarget = Boolean(intervenantId) || onlyIntervenants;
-  const recipients = intervenantTarget
-    ? collectApprovedMemberRecipients(clubData, { intervenants: "only", intervenantId })
-    : collectApprovedMemberRecipients(clubData, {
-        disciplineId: recipientEmail ? null : disciplineId,
-        recipientEmail,
-        // « Tous » (ni activité ni personne) = adhérents + intervenants.
-        intervenants: disciplineId || recipientEmail ? "none" : "include",
-      });
+  const bureauTarget = Boolean(bureauMemberId) || onlyBureau;
+  const everyone = !disciplineId && !recipientEmail;
+  const recipients = bureauTarget
+    ? collectApprovedMemberRecipients(clubData, { bureau: "only", bureauMemberId, bureauMembers })
+    : intervenantTarget
+      ? collectApprovedMemberRecipients(clubData, { intervenants: "only", intervenantId })
+      : collectApprovedMemberRecipients(clubData, {
+          disciplineId: recipientEmail ? null : disciplineId,
+          recipientEmail,
+          // « Tous » (ni activité ni personne) = adhérents + intervenants + bureau.
+          intervenants: everyone ? "include" : "none",
+          bureau: everyone ? "include" : "none",
+          bureauMembers,
+        });
 
   if (recipients.length === 0) {
     return jsonError(
-      intervenantTarget
-        ? "Aucun intervenant n’a d’adresse e-mail renseignée pour cette sélection."
-        : recipientEmail
+      bureauTarget
+        ? "Aucun membre du bureau n’a d’adresse e-mail renseignée pour cette sélection."
+        : intervenantTarget
+          ? "Aucun intervenant n’a d’adresse e-mail renseignée pour cette sélection."
+          : recipientEmail
           ? "Cette adresse ne correspond pas à un adhérent approuvé."
           : "Aucun adhérent approuvé pour ce destinataire.",
       400,
@@ -238,6 +277,8 @@ export async function POST(request: NextRequest) {
     recipientEmail ? "" : (disciplineId ?? ""),
     intervenantId ?? "",
     onlyIntervenants ? "intervenants" : "",
+    bureauMemberId ?? "",
+    onlyBureau ? "bureau" : "",
     subject,
     message,
   ].join("\u0000");

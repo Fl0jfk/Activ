@@ -7,13 +7,20 @@ export type BroadcastRecipient = {
   email: string;
   name: string;
   /** Absent = adhérent. */
-  kind?: "adherent" | "intervenant";
+  kind?: "adherent" | "intervenant" | "bureau";
 };
 
 /** Intervenant proposé comme raccourci dans l'écran « Communication ». */
 export type BroadcastIntervenant = {
   id: string;
   name: string;
+};
+
+/** Membre du bureau proposé comme raccourci (adresse renseignée). */
+export type BroadcastBureauMember = {
+  id: string;
+  name: string;
+  role: string;
 };
 
 export type BroadcastFailure = {
@@ -30,6 +37,8 @@ export type BroadcastAudienceResponse = {
   disciplineCounts?: Record<string, number>;
   /** Présent uniquement quand aucun filtre n'est demandé : intervenants joignables (adresse renseignée). */
   intervenants?: BroadcastIntervenant[];
+  /** Idem pour les membres du bureau. */
+  bureauMembers?: BroadcastBureauMember[];
 };
 
 /** Réponse de POST /api/club/broadcast-email. */
