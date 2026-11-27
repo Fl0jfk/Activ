@@ -50,15 +50,15 @@ export default async function AssociationPage() {
             >
               <p className="text-xs font-semibold uppercase text-cyan-700">{member.role}</p>
               <h3 className="mt-2 text-xl font-semibold text-slate-900">{member.fullName}</h3>
-              {/* Emails masqués tant que les adresses ne sont pas validées */}
-              <a
-                href={`mailto:${member.email}`}
-                className="mt-3 hidden text-sm text-slate-700 hover:underline"
-                aria-hidden
-                tabIndex={-1}
-              >
-                {member.email}
-              </a>
+              {/* `email` ne contient ici que l'alias du poste : jamais l'adresse personnelle. */}
+              {member.email ? (
+                <a
+                  href={`mailto:${member.email}`}
+                  className="mt-3 inline-block break-all text-sm font-semibold text-brand-blue hover:underline"
+                >
+                  {member.email}
+                </a>
+              ) : null}
             </article>
           ))}
         </div>

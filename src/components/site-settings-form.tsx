@@ -152,7 +152,7 @@ export function AssociationSettingsSection({ data, onSaved }: Props) {
               onClick={() =>
                 updateBoard([
                   ...association.organisation.boardMembers,
-                  { id: randomId("board"), fullName: "", role: "", email: "" },
+                  { id: randomId("board"), fullName: "", role: "", email: "", publicEmail: "" },
                 ])
               }
             >
@@ -194,7 +194,7 @@ export function AssociationSettingsSection({ data, onSaved }: Props) {
                     />
                   </label>
                   <label className="field-label">
-                    Adresse e-mail
+                    Adresse personnelle (privée)
                     <input
                       type="email"
                       inputMode="email"
@@ -203,8 +203,27 @@ export function AssociationSettingsSection({ data, onSaved }: Props) {
                       value={member.email}
                       onChange={(event) => updateMember(member.id, { email: event.target.value })}
                     />
+                    <span className="mt-1 block text-sm font-normal text-slate-600">
+                      Jamais affichée sur le site ni visible des adhérents. Sert aux envois groupés du bureau.
+                    </span>
                   </label>
                 </div>
+                <label className="field-label mt-3 block">
+                  Adresse du poste affichée au public (alias, facultative)
+                  <input
+                    type="email"
+                    inputMode="email"
+                    autoComplete="off"
+                    className="field"
+                    value={member.publicEmail ?? ""}
+                    onChange={(event) => updateMember(member.id, { publicEmail: event.target.value })}
+                    placeholder="Ex. president@activ-saintecroix.fr"
+                  />
+                  <span className="mt-1 block text-sm font-normal text-slate-600">
+                    Si vous la renseignez, elle apparaît sur la page de l’association. Sinon, aucune adresse n’est
+                    affichée : les adhérents utilisent l’adresse de l’association.
+                  </span>
+                </label>
                 <div className="mt-3 flex justify-end">
                   <button
                     type="button"

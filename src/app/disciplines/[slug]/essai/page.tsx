@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import TrialBookingForm from "@/components/trial-booking-form";
 import { readClubData } from "@/lib/club-data";
 import { NOINDEX_METADATA } from "@/lib/seo";
-import { readSiteData } from "@/lib/site-data";
+import { readPublicSiteData } from "@/lib/site-data";
 import { listUpcomingTrialSlots } from "@/lib/trial-slots";
 
 type PageProps = { params: Promise<{ slug: string }> };
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Réserver une séance d'essai", ...N
 
 export default async function DisciplineTrialPage({ params }: PageProps) {
   const { slug } = await params;
-  const [siteData, clubData] = await Promise.all([readSiteData(), readClubData()]);
+  const [siteData, clubData] = await Promise.all([readPublicSiteData(), readClubData()]);
   const discipline = siteData.disciplines.find((item) => item.slug === slug && item.active);
 
   if (!discipline || !discipline.allowTrialRequest) {

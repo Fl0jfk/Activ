@@ -108,7 +108,10 @@ export type AssociationData = {
         id: string;
         fullName: string;
         role: string;
+        /** Adresse personnelle : jamais publique, réservée aux envois groupés du bureau. */
         email: string;
+        /** Adresse alias du poste (ex. president@…), seule affichée au public. Vide = aucune. */
+        publicEmail?: string;
       }[];
       notes: string;
     };

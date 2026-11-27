@@ -335,6 +335,30 @@ export async function readSiteData(): Promise<AssociationData> {
   return normalizeSiteData(raw);
 }
 
+/**
+ * Version du contenu pour le public et les adhérents : aucune adresse personnelle.
+ * - membres du bureau : seule l'adresse alias du poste est conservée (`email` = alias, ou vide) ;
+ * - activités : l'adresse de contact est celle de l'association.
+ */
+export function toPublicSiteData(data: AssociationData): AssociationData {
+  const associationEmail = data.association.contactEmail;
+  return {
+    ...data,
+    association: {
+      ...data.association,
+      organisation: {
+        ...data.association.organisation,
+        boardMembers: data.association.organisation.boardMembers.map((member) => ({
+          ...member,
+          email: member.publicEmail?.trim() ?? "",
+          publicEmail: member.publicEmail?.trim() ?? "",
+        })),
+      },
+    },
+    disciplines: data.disciplines.map((discipline) => ({ ...discipline, contactEmail: associationEmail })),
+  };
+}
+
 const PUBLIC_CACHE_TTL_MS = 30_000;
 let publicCache: { value: AssociationData; expiresAt: number } | null = null;
 let publicInflight: Promise<AssociationData> | null = null;
@@ -349,13 +373,14 @@ export async function readPublicSiteData(): Promise<AssociationData> {
   if (!publicInflight) {
     publicInflight = readSiteData()
       .then((value) => {
-        publicCache = { value, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS };
-        return value;
+        const publicValue = toPublicSiteData(value);
+        publicCache = { value: publicValue, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS };
+        return publicValue;
       })
       .catch(async (error: unknown) => {
         // Le site public reste en ligne : dernière version connue, sinon contenu d'exemple (sans l'écrire).
         console.error("readPublicSiteData: lecture impossible", error);
-        return publicCache?.value ?? (await readDefaultLocalData());
+        return publicCache?.value ?? toPublicSiteData(await readDefaultLocalData());
       })
       .finally(() => {
         publicInflight = null;

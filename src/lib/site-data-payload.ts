@@ -86,11 +86,16 @@ function sanitizeAssociation(raw: unknown, current: AssociationData["association
         let memberId = id(member.id, "board");
         if (seen.has(memberId)) memberId = randomId("board");
         seen.add(memberId);
+        const publicEmail = text(member.publicEmail).trim();
+        if (publicEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(publicEmail)) {
+          return fail(`L’adresse du poste « ${publicEmail} » n’est pas valide.`);
+        }
         members.push({
           id: memberId,
           fullName: text(member.fullName).trim(),
           role: text(member.role).trim(),
           email: text(member.email).trim(),
+          publicEmail: text(member.publicEmail).trim(),
         });
       }
       organisation.boardMembers = members;

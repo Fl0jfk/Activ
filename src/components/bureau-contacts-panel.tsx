@@ -96,7 +96,7 @@ export default function BureauContactsPanel({ onSaved }: BureauContactsPanelProp
     <SectionCard
       eyebrow="Annuaire"
       title="Membres du bureau"
-      description="Les membres du bureau reçoivent vos messages « Tout le monde », « Tout le bureau » ou « Un membre du bureau », même s’ils ne sont pas inscrits à une activité. Une personne à la fois adhérente et membre du bureau ne reçoit le message qu’une seule fois."
+      description="Les membres du bureau reçoivent vos messages « Tout le monde », « Tout le bureau » ou « Un membre du bureau », même s’ils ne sont pas inscrits à une activité. Ces adresses restent privées : elles ne sont jamais affichées sur le site ni visibles des adhérents. Une personne à la fois adhérente et membre du bureau ne reçoit le message qu’une seule fois."
     >
       {loadError ? (
         <div className="space-y-3">
