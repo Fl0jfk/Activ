@@ -88,6 +88,11 @@ export default function BroadcastReviewDialog({
                   <li key={recipient.email} className="py-2">
                     <span className="block text-sm font-semibold text-slate-900">
                       {recipient.name}
+                      {recipient.kind === "intervenant" ? (
+                        <span className="ml-2 rounded-full bg-brand-blue/10 px-2 py-0.5 text-sm font-semibold text-brand-blue">
+                          Intervenant
+                        </span>
+                      ) : null}
                     </span>
                     {recipient.name !== recipient.email ? (
                       <span className="block break-all text-sm text-slate-600">

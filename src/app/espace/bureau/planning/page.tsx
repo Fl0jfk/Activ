@@ -66,7 +66,7 @@ export default async function BureauPlanningPage({
   const memberCounts = Object.fromEntries(
     siteData.disciplines.map((discipline) => [
       discipline.id,
-      countApprovedMemberEmails(clubData, { disciplineId: discipline.id }),
+      countApprovedMemberEmails(clubData, { disciplineId: discipline.id, excludeIntervenants: true }),
     ]),
   );
   const teacherSuggestions = Array.from(

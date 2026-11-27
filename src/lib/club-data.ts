@@ -37,6 +37,15 @@ export type ClubMember = {
   updatedAt: string;
 };
 
+/** Intervenant (professeur, coach) : contact e-mail géré par le bureau, distinct des adhérents. */
+export type Intervenant = {
+  id: string;
+  name: string;
+  /** Vide tant que l'adresse n'est pas renseignée. */
+  email: string;
+  updatedAt: string;
+};
+
 export type CoachAbsenceRequestStatus = "pending" | "approved" | "rejected";
 
 export type CoachAbsenceRequest = {
@@ -241,6 +250,7 @@ export type ClubData = {
   documentRequestTokens: DocumentRequestToken[];
   bulletinRevalidationTokens: BulletinRevalidationToken[];
   coachAbsenceRequests: CoachAbsenceRequest[];
+  intervenants: Intervenant[];
   memberRequests: MemberRequest[];
   contactChangeRequests: MemberContactChangeRequest[];
   emailVerificationCodes: EmailVerificationCode[];
@@ -292,6 +302,12 @@ function normalizeClubData(data: ClubData): ClubData {
     documentRequestTokens: data.documentRequestTokens ?? [],
     bulletinRevalidationTokens: data.bulletinRevalidationTokens ?? [],
     coachAbsenceRequests: data.coachAbsenceRequests ?? [],
+    intervenants: (data.intervenants ?? []).map((entry) => ({
+      id: entry.id,
+      name: entry.name ?? "",
+      email: entry.email ?? "",
+      updatedAt: entry.updatedAt ?? new Date(0).toISOString(),
+    })),
     memberRequests: (data.memberRequests ?? []).map((request) => ({
       ...request,
       attachment: request.attachment ?? null,

@@ -1,12 +1,24 @@
 import type { BroadcastRecipient } from "@/lib/broadcast-types";
-import type { ClubData, RegistrationApplication } from "@/lib/club-data";
+import type { ClubData, Intervenant, RegistrationApplication } from "@/lib/club-data";
 import { getApplicationDisciplineIds } from "@/lib/dossier-workflow";
 
 export type MemberEmailAudience = {
   /** `null` ou omis = tous les adhérents approuvés */
   disciplineId?: string | null;
-  /** Une seule adresse e-mail (adhérent approuvé). Prioritaire sur la discipline. */
+  /** Une seule adresse e-mail (adhérent approuvé ou intervenant). Prioritaire sur la discipline. */
   recipientEmail?: string | null;
+  /**
+   * `include` : ajoute les intervenants aux adhérents (envoi à « tous ») ;
+   * `only` : uniquement les intervenants ; omis ou `none` : adhérents seulement.
+   */
+  intervenants?: "include" | "only" | "none";
+  /** Un seul intervenant, par son identifiant. Prioritaire sur tout le reste. */
+  intervenantId?: string | null;
+  /**
+   * E-mails automatiques (annulation de séance…) : les intervenants n'en reçoivent jamais,
+   * même s'ils sont aussi inscrits comme adhérents.
+   */
+  excludeIntervenants?: boolean;
 };
 
 function normalizeEmail(email: string): string {
@@ -36,9 +48,23 @@ function applicationMatchesDiscipline(
   return getApplicationDisciplineIds(app).includes(disciplineId);
 }
 
+function intervenantsWithEmail(clubData: ClubData): Intervenant[] {
+  return clubData.intervenants.filter((entry) => entry.email.trim().length > 0);
+}
+
+/** Adresses des intervenants (liste du bureau) et des comptes au rôle « coach ». */
+function intervenantEmailSet(clubData: ClubData): Set<string> {
+  const emails = new Set<string>();
+  for (const entry of intervenantsWithEmail(clubData)) emails.add(normalizeEmail(entry.email));
+  for (const member of clubData.members) {
+    if (member.role === "coach" && member.email?.trim()) emails.add(normalizeEmail(member.email));
+  }
+  return emails;
+}
+
 /**
- * Destinataires uniques (adresse + nom) des adhérents approuvés : tous, filtrés par
- * discipline ou une seule personne. Source de vérité de l'écran « Communication ».
+ * Destinataires uniques (adresse + nom) : adhérents approuvés (tous, filtrés par discipline ou une
+ * seule personne) et, selon `audience`, les intervenants. Source de vérité de l'écran « Communication ».
  */
 export function collectApprovedMemberRecipients(
   clubData: ClubData,
@@ -48,42 +74,68 @@ export function collectApprovedMemberRecipients(
   const recipientEmail = audience.recipientEmail?.trim()
     ? normalizeEmail(audience.recipientEmail)
     : null;
+  const intervenantId = audience.intervenantId?.trim() || null;
+  const intervenantMode = audience.intervenants ?? "none";
 
-  const namesByEmail = new Map<string, string>();
-  const add = (email: string, name: string) => {
+  const found = new Map<string, BroadcastRecipient>();
+  const add = (email: string, name: string, kind: "adherent" | "intervenant") => {
     const key = normalizeEmail(email);
-    if (!namesByEmail.get(key)) {
-      namesByEmail.set(key, name);
+    const existing = found.get(key);
+    if (!existing) {
+      found.set(key, { email: key, name: name || key, kind });
+    } else if (existing.name === key && name) {
+      existing.name = name;
     }
   };
 
-  const applications = clubData.applications
-    .filter(isApprovedApplication)
-    .filter(
-      (app) =>
-        Boolean(recipientEmail) ||
-        !disciplineId ||
-        applicationMatchesDiscipline(app, disciplineId),
-    );
-  for (const app of applications) {
-    add(app.email, applicationName(app));
+  if (intervenantId) {
+    const entry = intervenantsWithEmail(clubData).find((item) => item.id === intervenantId);
+    if (entry) add(entry.email, entry.name.trim(), "intervenant");
+    return [...found.values()];
   }
 
-  // Les membres saisis à la main n'ont pas d'activité : ils ne comptent que pour « tous »
-  // ou pour un envoi à une seule personne.
-  if (recipientEmail || !disciplineId) {
-    for (const member of clubData.members) {
-      if (member.membershipStatus === "approved" && member.email?.trim()) {
-        add(member.email, member.fullName?.trim() ?? "");
+  const includeAdherents = intervenantMode !== "only" || Boolean(recipientEmail);
+  if (includeAdherents) {
+    const applications = clubData.applications
+      .filter(isApprovedApplication)
+      .filter(
+        (app) =>
+          Boolean(recipientEmail) ||
+          !disciplineId ||
+          applicationMatchesDiscipline(app, disciplineId),
+      );
+    for (const app of applications) {
+      add(app.email, applicationName(app), "adherent");
+    }
+
+    // Les membres saisis à la main n'ont pas d'activité : ils ne comptent que pour « tous »
+    // ou pour un envoi à une seule personne.
+    if (recipientEmail || !disciplineId) {
+      for (const member of clubData.members) {
+        if (member.membershipStatus === "approved" && member.email?.trim()) {
+          add(member.email, member.fullName?.trim() ?? "", "adherent");
+        }
       }
     }
   }
 
-  const recipients: BroadcastRecipient[] = [...namesByEmail.entries()]
-    .filter(([email]) => !recipientEmail || email === recipientEmail)
-    .map(([email, name]) => ({ email, name: name || email }));
+  const wantsIntervenants =
+    Boolean(recipientEmail) ||
+    intervenantMode === "only" ||
+    (intervenantMode === "include" && !disciplineId);
+  if (wantsIntervenants) {
+    for (const entry of intervenantsWithEmail(clubData)) {
+      add(entry.email, entry.name.trim(), "intervenant");
+    }
+  }
 
-  return recipients.sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  if (audience.excludeIntervenants) {
+    for (const email of intervenantEmailSet(clubData)) found.delete(email);
+  }
+
+  return [...found.values()]
+    .filter((recipient) => !recipientEmail || recipient.email === recipientEmail)
+    .sort((a, b) => a.name.localeCompare(b.name, "fr"));
 }
 
 /** Adresses uniques des dossiers approuvés (tous, filtrés par discipline ou une personne). */

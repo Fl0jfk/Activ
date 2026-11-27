@@ -12,7 +12,7 @@ export default async function BureauCommunicationPage() {
       <BureauPageHeader
         eyebrow="Bureau · Communication"
         title="Communication"
-        description="Écrivez un e-mail à tous les adhérents, à une activité ou à une personne. Les adresses des destinataires restent cachées."
+        description="Écrivez un e-mail à tout le monde (adhérents et intervenants), à une activité, à une personne ou aux intervenants. Les adresses des destinataires restent cachées."
       />
 
       <div className="max-w-4xl">

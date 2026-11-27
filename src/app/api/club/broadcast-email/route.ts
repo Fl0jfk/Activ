@@ -48,8 +48,23 @@ export async function GET(request: NextRequest) {
   const disciplineId = request.nextUrl.searchParams.get("disciplineId")?.trim() || null;
   const recipientEmail =
     request.nextUrl.searchParams.get("recipientEmail")?.trim().toLowerCase() || null;
+  const intervenantId = request.nextUrl.searchParams.get("intervenantId")?.trim() || null;
+  const onlyIntervenants = request.nextUrl.searchParams.get("intervenants") === "only";
 
   const [clubData, siteData] = await Promise.all([readClubData(), readSiteData()]);
+
+  if (intervenantId || onlyIntervenants) {
+    const recipients = collectApprovedMemberRecipients(clubData, {
+      intervenants: "only",
+      intervenantId,
+    });
+    return jsonOk({
+      recipientCount: recipients.length,
+      recipients,
+      disciplineId: null,
+      recipientEmail: null,
+    });
+  }
 
   if (disciplineId && !recipientEmail) {
     const exists = siteData.disciplines.some((entry) => entry.id === disciplineId);
@@ -58,7 +73,12 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const recipients = collectApprovedMemberRecipients(clubData, { disciplineId, recipientEmail });
+  // « Tous » (sans filtre) = adhérents + intervenants ; une activité = ses adhérents seulement.
+  const recipients = collectApprovedMemberRecipients(clubData, {
+    disciplineId,
+    recipientEmail,
+    intervenants: disciplineId || recipientEmail ? "none" : "include",
+  });
   const body: BroadcastAudienceResponse & { disciplineId: string | null; recipientEmail: string | null } = {
     recipientCount: recipients.length,
     recipients,
@@ -74,6 +94,10 @@ export async function GET(request: NextRequest) {
       }).length;
     }
     body.disciplineCounts = disciplineCounts;
+    body.intervenants = clubData.intervenants
+      .filter((entry) => entry.email.trim().length > 0)
+      .map((entry) => ({ id: entry.id, name: entry.name }))
+      .sort((a, b) => a.name.localeCompare(b.name, "fr"));
   }
 
   return jsonOk(body);
@@ -92,6 +116,9 @@ export async function POST(request: NextRequest) {
   let payload: {
     disciplineId?: string | null;
     recipientEmail?: string | null;
+    /** `only` : tous les intervenants. */
+    intervenants?: string | null;
+    intervenantId?: string | null;
     subject?: string;
     message?: string;
     testToSelf?: boolean;
@@ -112,6 +139,9 @@ export async function POST(request: NextRequest) {
     typeof payload.recipientEmail === "string"
       ? payload.recipientEmail.trim().toLowerCase() || null
       : null;
+  const intervenantId =
+    typeof payload.intervenantId === "string" ? payload.intervenantId.trim() || null : null;
+  const onlyIntervenants = payload.intervenants === "only";
   const testToSelf = payload.testToSelf === true;
 
   if (!subject || !message) {
@@ -170,16 +200,23 @@ export async function POST(request: NextRequest) {
   }
 
   const clubData = await readClubData();
-  const recipients = collectApprovedMemberRecipients(clubData, {
-    disciplineId: recipientEmail ? null : disciplineId,
-    recipientEmail,
-  });
+  const intervenantTarget = Boolean(intervenantId) || onlyIntervenants;
+  const recipients = intervenantTarget
+    ? collectApprovedMemberRecipients(clubData, { intervenants: "only", intervenantId })
+    : collectApprovedMemberRecipients(clubData, {
+        disciplineId: recipientEmail ? null : disciplineId,
+        recipientEmail,
+        // « Tous » (ni activité ni personne) = adhérents + intervenants.
+        intervenants: disciplineId || recipientEmail ? "none" : "include",
+      });
 
   if (recipients.length === 0) {
     return jsonError(
-      recipientEmail
-        ? "Cette adresse ne correspond pas à un adhérent approuvé."
-        : "Aucun adhérent approuvé pour ce destinataire.",
+      intervenantTarget
+        ? "Aucun intervenant n’a d’adresse e-mail renseignée pour cette sélection."
+        : recipientEmail
+          ? "Cette adresse ne correspond pas à un adhérent approuvé."
+          : "Aucun adhérent approuvé pour ce destinataire.",
       400,
     );
   }
@@ -199,6 +236,8 @@ export async function POST(request: NextRequest) {
     auth.value.userId,
     recipientEmail ?? "",
     recipientEmail ? "" : (disciplineId ?? ""),
+    intervenantId ?? "",
+    onlyIntervenants ? "intervenants" : "",
     subject,
     message,
   ].join("\u0000");

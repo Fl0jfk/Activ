@@ -8,10 +8,12 @@ import BroadcastResult, {
 } from "@/components/broadcast-result";
 import BroadcastReviewDialog from "@/components/broadcast-review-dialog";
 import { SectionCard, StatusMessage, type Feedback } from "@/components/bureau-ui";
+import IntervenantsPanel from "@/components/intervenants-panel";
 import {
   BROADCAST_MESSAGE_MAX,
   BROADCAST_SUBJECT_MAX,
   type BroadcastAudienceResponse,
+  type BroadcastIntervenant,
   type BroadcastRecipient,
   type BroadcastSendResponse,
 } from "@/lib/broadcast-types";
@@ -22,11 +24,12 @@ type BureauBroadcastPanelProps = {
   disciplines: DisciplineOption[];
 };
 
-type AudienceMode = "all" | "discipline" | "person";
+type AudienceMode = "all" | "discipline" | "person" | "intervenants" | "intervenant";
 
 type Overview = {
   people: BroadcastRecipient[];
   disciplineCounts: Record<string, number>;
+  intervenants: BroadcastIntervenant[];
 };
 
 const ENDPOINT = "/api/club/broadcast-email";
@@ -35,10 +38,17 @@ function peopleLabel(count: number): string {
   return `${count} personne${count > 1 ? "s" : ""}`;
 }
 
-function audienceQuery(mode: AudienceMode | null, disciplineId: string, email: string): string {
+function audienceQuery(
+  mode: AudienceMode | null,
+  disciplineId: string,
+  email: string,
+  intervenantId: string,
+): string {
   const params = new URLSearchParams();
   if (mode === "discipline") params.set("disciplineId", disciplineId);
   if (mode === "person") params.set("recipientEmail", email);
+  if (mode === "intervenants") params.set("intervenants", "only");
+  if (mode === "intervenant") params.set("intervenantId", intervenantId);
   const query = params.toString();
   return query ? `?${query}` : "";
 }
@@ -57,6 +67,7 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
   const [audienceMode, setAudienceMode] = useState<AudienceMode | null>(null);
   const [disciplineId, setDisciplineId] = useState("");
   const [personEmail, setPersonEmail] = useState("");
+  const [intervenantId, setIntervenantId] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
 
@@ -83,6 +94,7 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
       setOverview({
         people: result.data.recipients,
         disciplineCounts: result.data.disciplineCounts ?? {},
+        intervenants: result.data.intervenants ?? [],
       });
     },
     [],
@@ -105,18 +117,26 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
   const totalCount = overview?.people.length ?? 0;
   const disciplineName = disciplines.find((entry) => entry.id === disciplineId)?.name ?? "";
   const selectedPerson = overview?.people.find((person) => person.email === personEmail) ?? null;
+  const intervenantList = overview?.intervenants ?? [];
+  const selectedIntervenant = intervenantList.find((entry) => entry.id === intervenantId) ?? null;
 
   let recipientCount = 0;
   let audienceLabel = "";
   if (audienceMode === "all") {
     recipientCount = totalCount;
-    audienceLabel = "Tous les adhérents";
+    audienceLabel = "Tout le monde (adhérents et intervenants)";
   } else if (audienceMode === "discipline" && disciplineId) {
     recipientCount = overview?.disciplineCounts[disciplineId] ?? 0;
     audienceLabel = `Activité : ${disciplineName}`;
   } else if (audienceMode === "person" && selectedPerson) {
     recipientCount = 1;
     audienceLabel = selectedPerson.name;
+  } else if (audienceMode === "intervenants") {
+    recipientCount = intervenantList.length;
+    audienceLabel = "Tous les intervenants";
+  } else if (audienceMode === "intervenant" && selectedIntervenant) {
+    recipientCount = 1;
+    audienceLabel = `Intervenant : ${selectedIntervenant.name}`;
   }
 
   function validate(kind: "test" | "send"): string | null {
@@ -127,6 +147,7 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
     if (!audienceMode) return "Choisissez d’abord à qui envoyer le message (étape 1).";
     if (audienceMode === "discipline" && !disciplineId) return "Choisissez une activité (étape 1).";
     if (audienceMode === "person" && !selectedPerson) return "Choisissez une personne (étape 1).";
+    if (audienceMode === "intervenant" && !selectedIntervenant) return "Choisissez un intervenant (étape 1).";
     if (recipientCount === 0) return "Aucun adhérent ne correspond à cette sélection.";
     return null;
   }
@@ -142,7 +163,7 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
     try {
       // La liste est relue au moment de la relecture : elle reflète l'état réel du serveur.
       const result = await fetchJson<BroadcastAudienceResponse>(
-        `${ENDPOINT}${audienceQuery(audienceMode, disciplineId, personEmail)}`,
+        `${ENDPOINT}${audienceQuery(audienceMode, disciplineId, personEmail, intervenantId)}`,
       );
       if (!result.ok || !result.data) {
         setPageFeedback({
@@ -201,6 +222,8 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
         jsonInit("POST", {
           disciplineId: audienceMode === "discipline" ? disciplineId : null,
           recipientEmail: audienceMode === "person" ? personEmail : null,
+          intervenants: audienceMode === "intervenants" ? "only" : null,
+          intervenantId: audienceMode === "intervenant" ? intervenantId : null,
           subject: subject.trim(),
           message: message.trim(),
           expectedRecipientCount: reviewRecipients.length,
@@ -213,7 +236,7 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
         });
         if (result.status === 409) {
           const refreshed = await fetchJson<BroadcastAudienceResponse>(
-            `${ENDPOINT}${audienceQuery(audienceMode, disciplineId, personEmail)}`,
+            `${ENDPOINT}${audienceQuery(audienceMode, disciplineId, personEmail, intervenantId)}`,
           );
           if (refreshed.ok && refreshed.data && refreshed.data.recipients.length > 0) {
             setReviewRecipients(refreshed.data.recipients);
@@ -246,6 +269,7 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
     setAudienceMode(null);
     setDisciplineId("");
     setPersonEmail("");
+    setIntervenantId("");
     setSubject("");
     setMessage("");
     setPageFeedback(null);
@@ -266,8 +290,10 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
   const audienceOptions: { mode: AudienceMode; title: string; detail: string }[] = [
     {
       mode: "all",
-      title: "Tous les adhérents",
-      detail: overview ? peopleLabel(totalCount) : "Chargement…",
+      title: "Tout le monde",
+      detail: overview
+        ? `Adhérents et intervenants · ${peopleLabel(totalCount)}`
+        : "Chargement…",
     },
     {
       mode: "discipline",
@@ -281,6 +307,16 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
       mode: "person",
       title: "Une personne",
       detail: selectedPerson ? selectedPerson.name : "Choisir dans la liste",
+    },
+    {
+      mode: "intervenants",
+      title: "Tous les intervenants",
+      detail: overview ? peopleLabel(intervenantList.length) : "Chargement…",
+    },
+    {
+      mode: "intervenant",
+      title: "Un intervenant",
+      detail: selectedIntervenant ? selectedIntervenant.name : "Choisir dans la liste",
     },
   ];
 
@@ -311,7 +347,7 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
           <>
             <fieldset disabled={busy} className="min-w-0">
               <legend className="sr-only">À qui envoyer le message ?</legend>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {audienceOptions.map((option) => (
                   <label key={option.mode} className="block cursor-pointer">
                     <input
@@ -368,6 +404,39 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
                   ))}
                 </select>
               </div>
+            ) : null}
+
+            {audienceMode === "intervenant" ? (
+              <div className="mt-4">
+                <label htmlFor="broadcast-intervenant" className="field-label">
+                  Intervenant
+                </label>
+                <select
+                  id="broadcast-intervenant"
+                  value={intervenantId}
+                  onChange={(event) => {
+                    setIntervenantId(event.target.value);
+                    setPageFeedback(null);
+                  }}
+                  disabled={busy}
+                  className="field text-base"
+                >
+                  <option value="">Choisir un intervenant…</option>
+                  {intervenantList.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
+            {(audienceMode === "intervenant" || audienceMode === "intervenants") &&
+            intervenantList.length === 0 ? (
+              <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+                Aucune adresse d’intervenant n’est encore renseignée. Ajoutez-les dans la section
+                « Intervenants » plus bas sur cette page.
+              </p>
             ) : null}
 
             {audienceMode === "person" && overview ? (
@@ -469,6 +538,8 @@ export default function BureauBroadcastPanel({ disciplines }: BureauBroadcastPan
           <BroadcastDeliveryTips />
         </div>
       </SectionCard>
+
+      <IntervenantsPanel onSaved={() => void loadOverview()} />
 
       {reviewRecipients ? (
         <BroadcastReviewDialog

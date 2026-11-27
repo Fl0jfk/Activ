@@ -18,6 +18,7 @@ export async function notifyDisciplineSessionCancelled(params: {
 
   const recipients = collectApprovedMemberEmails(clubData, {
     disciplineId: params.disciplineId,
+    excludeIntervenants: true,
   });
 
   if (recipients.length === 0) {

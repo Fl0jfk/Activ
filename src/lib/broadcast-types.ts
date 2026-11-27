@@ -6,6 +6,14 @@ export const BROADCAST_MESSAGE_MAX = 8000;
 export type BroadcastRecipient = {
   email: string;
   name: string;
+  /** Absent = adhérent. */
+  kind?: "adherent" | "intervenant";
+};
+
+/** Intervenant proposé comme raccourci dans l'écran « Communication ». */
+export type BroadcastIntervenant = {
+  id: string;
+  name: string;
 };
 
 export type BroadcastFailure = {
@@ -20,6 +28,8 @@ export type BroadcastAudienceResponse = {
   recipients: BroadcastRecipient[];
   /** Présent uniquement quand aucun filtre n'est demandé : effectif par activité. */
   disciplineCounts?: Record<string, number>;
+  /** Présent uniquement quand aucun filtre n'est demandé : intervenants joignables (adresse renseignée). */
+  intervenants?: BroadcastIntervenant[];
 };
 
 /** Réponse de POST /api/club/broadcast-email. */
