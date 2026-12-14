@@ -158,6 +158,23 @@ export function useClubApplicationActions() {
     return true;
   }
 
+  /** Suppression définitive du dossier : il disparaît de toutes les listes. */
+  async function deleteApplication(applicationId: string): Promise<boolean> {
+    notify(applicationId, null);
+    const result = await fetchJson<{ warning?: string }>(`/api/club/applications/${applicationId}`, {
+      method: "DELETE",
+    });
+    if (!result.ok) {
+      notify(applicationId, {
+        tone: "error",
+        text: errorText(result, "Impossible de supprimer le dossier. Réessayez dans un instant."),
+      });
+      return false;
+    }
+    refresh();
+    return true;
+  }
+
   async function requestDocument(applicationId: string, documentLabel: string): Promise<boolean> {
     notify(applicationId, null);
     setSecureLink(null);
@@ -256,6 +273,7 @@ export function useClubApplicationActions() {
     resendReceipt,
     validateEspace,
     rejectApplication,
+    deleteApplication,
     requestDocument,
     requestBulletinRevalidation,
     uploadDocument,

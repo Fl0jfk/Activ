@@ -299,6 +299,7 @@ export function parseApplicationPatch(raw: unknown): ApplicationUpdatePayload {
   }
   patch.notes = optionalString(body, "notes", 5000);
   patch.memberMessage = optionalString(body, "memberMessage", 1000);
+  patch.closureReason = optionalString(body, "closureReason", 500);
   patch.trialSlotId = optionalString(body, "trialSlotId", 120);
 
   if (body.licenseEndDate !== undefined) {

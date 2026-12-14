@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/bureau-ui";
+import { ClosureReasonSection, DeleteDossierControl } from "@/components/dossier-closure";
 import DocumentsSection, { documentsSummary } from "@/components/dossier-documents";
 import DossierOtherActions from "@/components/dossier-other-actions";
 import {
@@ -168,6 +169,11 @@ export default function DossierPanel({ application, disciplines, actions }: Doss
         <p className="rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-700">
           Ce dossier a été refusé. Il n’apparaît plus dans les dossiers en cours.
         </p>
+        <ClosureReasonSection
+          application={application}
+          disabled={disabled}
+          onUpdate={(payload, message) => actions.updateApplication(id, payload, message)}
+        />
         {application.clerkUserId ? (
           <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <p>
@@ -184,15 +190,24 @@ export default function DossierPanel({ application, disciplines, actions }: Doss
             </button>
           </div>
         ) : null}
+        <DeleteDossierControl application={application} disabled={disabled} onDelete={() => actions.deleteApplication(id)} />
       </div>
     );
   }
 
   if (application.status === "cancelled") {
     return (
-      <p className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
-        Cet adhérent est désinscrit : il ne reçoit plus les messages du club ni les alertes de renouvellement.
-      </p>
+      <div className="space-y-3">
+        <p className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+          Cet adhérent est désinscrit : il ne reçoit plus les messages du club ni les alertes de renouvellement.
+        </p>
+        <ClosureReasonSection
+          application={application}
+          disabled={disabled}
+          onUpdate={(payload, message) => actions.updateApplication(id, payload, message)}
+        />
+        <DeleteDossierControl application={application} disabled={disabled} onDelete={() => actions.deleteApplication(id)} />
+      </div>
     );
   }
 
@@ -404,6 +419,8 @@ export default function DossierPanel({ application, disciplines, actions }: Doss
         onRequestDocument={(label) => actions.requestDocument(id, label)}
         onReject={() => setConfirm({ type: "reject" })}
       />
+
+      <DeleteDossierControl application={application} disabled={disabled} onDelete={() => actions.deleteApplication(id)} />
 
       <ConfirmDialog
         open={confirmStep !== null}

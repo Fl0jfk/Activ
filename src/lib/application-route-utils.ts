@@ -41,5 +41,6 @@ export function toMemberApplicationView(application: RegistrationApplication): R
     receiptHistory: undefined,
     lifecycleNotified: undefined,
     rejectionReason: undefined,
+    cancellationReason: undefined,
   };
 }

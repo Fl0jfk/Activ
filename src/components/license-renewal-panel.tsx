@@ -33,6 +33,7 @@ export default function LicenseRenewalPanel({ disciplines, applications }: Licen
   const [pending, setPending] = useState<PendingAction>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("");
   const [methodError, setMethodError] = useState("");
+  const [cancelReason, setCancelReason] = useState("");
   const [errorFor, setErrorFor] = useState<{ id: string; text: string } | null>(null);
   const [doneFeedback, setDoneFeedback] = useState<Feedback>(null);
 
@@ -100,7 +101,7 @@ export default function LicenseRenewalPanel({ disciplines, applications }: Licen
       {
         url: `/api/club/applications/${application.id}`,
         method: "PATCH",
-        body: { status: "cancelled", licenseEndDate: null },
+        body: { status: "cancelled", licenseEndDate: null, closureReason: cancelReason.trim() },
       },
       `${name} a été désinscrit(e).`,
     );
@@ -167,7 +168,10 @@ export default function LicenseRenewalPanel({ disciplines, applications }: Licen
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => setPending({ kind: "cancel", application: app })}
+                        onClick={() => {
+                          setCancelReason("");
+                          setPending({ kind: "cancel", application: app });
+                        }}
                         className="btn btn-ghost btn-sm border-rose-300 text-rose-700 hover:bg-rose-50"
                       >
                         Désinscrire
@@ -246,7 +250,18 @@ export default function LicenseRenewalPanel({ disciplines, applications }: Licen
         busy={busyId !== null}
         onConfirm={confirmPending}
         onCancel={() => setPending(null)}
-      />
+      >
+        <label className="field-label">
+          Motif de la désinscription (facultatif, réservé au bureau)
+          <textarea
+            value={cancelReason}
+            onChange={(event) => setCancelReason(event.target.value)}
+            maxLength={500}
+            rows={3}
+            className="field"
+          />
+        </label>
+      </ConfirmDialog>
     </SectionCard>
   );
 }

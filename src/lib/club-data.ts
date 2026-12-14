@@ -196,6 +196,8 @@ export type RegistrationApplication = {
   memberMessage?: string;
   /** Motif du refus, saisi par le bureau et communiqué à l'adhérent. */
   rejectionReason?: string;
+  /** Motif de la désinscription, saisi par le bureau (interne, jamais montré à l'adhérent). */
+  cancellationReason?: string;
   /** Date d'envoi des e-mails de suivi, pour ne jamais les envoyer deux fois. */
   lifecycleNotified?: Partial<Record<LifecycleEmailKind, string>>;
   history?: DossierHistoryEntry[];

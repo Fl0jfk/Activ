@@ -1,12 +1,12 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api-response";
-import { requirePresident, requireUser } from "@/lib/api-auth";
+import { requireClubOps, requirePresident, requireUser } from "@/lib/api-auth";
 import {
   actorName,
   readJsonBody,
   rejectionResponse,
 } from "@/lib/application-route-utils";
-import { canAccessClubOperations } from "@/lib/clerk";
+import { canAccessClubOperations, isPresident, readClerkAccountRole, tryDeleteClerkUser } from "@/lib/clerk";
 import { updateClubData } from "@/lib/club-data";
 import type { LifecycleEmailKind, RegistrationApplication } from "@/lib/club-data";
 import {
@@ -14,6 +14,7 @@ import {
   applyTransition,
   isClosedApplication,
   parseApplicationPatch,
+  pushHistory,
   validatePatch,
 } from "@/lib/dossier-transitions";
 import { claimLifecycleEmail, queueLifecycleEmail } from "@/lib/lifecycle-emails";
@@ -42,6 +43,116 @@ type PatchOutcome = {
   disciplinesChanged: boolean;
   emails: Exclude<LifecycleEmailKind, "finalized">[];
 };
+
+type DeleteOutcome = {
+  clerkUserId: string | null;
+  hasOtherActiveDossier: boolean;
+};
+
+/**
+ * Suppression DÉFINITIVE d'un dossier (ex. dossier de test) : il disparaît de toutes les listes,
+ * avec ses liens de dépôt/revalidation et ses demandes de modification de coordonnées. Un dossier
+ * dont le paiement est enregistré ne peut être supprimé que par le président. Le compte de
+ * connexion est supprimé comme lors d'un refus, sauf compte de l'utilisateur, bureau/coach ou
+ * personne ayant un autre dossier actif. Les fichiers déjà déposés ne sont pas effacés du stockage.
+ */
+export async function DELETE(
+  _request: NextRequest,
+  context: { params: Promise<{ applicationId: string }> },
+) {
+  const auth = await requireClubOps();
+  if (!auth.ok) {
+    return auth.response;
+  }
+  const currentUser = auth.value;
+
+  try {
+    const { applicationId } = await context.params;
+
+    const outcome = await updateClubData<DeleteOutcome>((data) => {
+      const application = data.applications.find((entry) => entry.id === applicationId);
+      if (!application) {
+        throw new TransitionRejection("Demande introuvable.", 404);
+      }
+      if (application.paymentStatus === "paid" && !isPresident(currentUser)) {
+        throw new TransitionRejection(
+          "Ce dossier a un paiement enregistré : seul le président peut le supprimer définitivement.",
+          403,
+          "paid_requires_president",
+        );
+      }
+      const clerkUserId = application.clerkUserId;
+      const hasOtherActiveDossier =
+        clerkUserId !== null &&
+        data.applications.some(
+          (entry) => entry.id !== applicationId && entry.clerkUserId === clerkUserId && !isClosedApplication(entry),
+        );
+
+      data.applications = data.applications.filter((entry) => entry.id !== applicationId);
+      data.documentRequestTokens = data.documentRequestTokens.filter((entry) => entry.applicationId !== applicationId);
+      data.bulletinRevalidationTokens = data.bulletinRevalidationTokens.filter(
+        (entry) => entry.applicationId !== applicationId,
+      );
+      data.contactChangeRequests = data.contactChangeRequests.filter((entry) => entry.applicationId !== applicationId);
+      return { clerkUserId, hasOtherActiveDossier };
+    });
+
+    /* Le dossier est supprimé : la suite ne peut plus faire échouer la requête. */
+    const warnings: string[] = [];
+    let accountDeleted = false;
+
+    if (outcome.clerkUserId) {
+      const clerkUserId = outcome.clerkUserId;
+      if (clerkUserId === currentUser.userId) {
+        warnings.push("Le compte de connexion n’a pas été supprimé (c’est votre propre compte).");
+      } else if (!outcome.hasOtherActiveDossier) {
+        const account = await readClerkAccountRole(clerkUserId);
+        if (!account.ok) {
+          warnings.push("Le compte de connexion n’a pas pu être vérifié ni supprimé. Prévenez l’administrateur du site.");
+        } else if (account.exists && isBureauRole(account.role)) {
+          warnings.push("Le compte de connexion n’a pas été supprimé : il s’agit d’un compte du bureau ou d’un coach.");
+        } else {
+          const deletion = account.exists ? await tryDeleteClerkUser(clerkUserId) : { ok: true as const };
+          if (deletion.ok) {
+            accountDeleted = true;
+          } else {
+            warnings.push(
+              "Le compte de connexion n’a pas pu être supprimé : supprimez-le depuis le tableau de bord de connexion si besoin.",
+            );
+          }
+        }
+      }
+
+      if (accountDeleted) {
+        try {
+          await updateClubData((data) => {
+            for (const entry of data.applications) {
+              if (entry.clerkUserId === clerkUserId) entry.clerkUserId = null;
+            }
+            data.members = data.members.filter((entry) => entry.clerkUserId !== clerkUserId);
+          });
+        } catch (error) {
+          console.error("Unable to detach deleted account after dossier deletion", { clerkUserId, error });
+          warnings.push("Le compte de connexion est supprimé, mais le lien avec les autres dossiers n’a pas pu être retiré.");
+        }
+      }
+    }
+
+    const warning = warnings.length > 0 ? warnings.join(" ") : undefined;
+    return jsonOk({
+      message: warning ? `Dossier supprimé définitivement. ${warning}` : "Dossier supprimé définitivement.",
+      warning,
+      clerkDeleted: accountDeleted,
+    });
+  } catch (error) {
+    const rejection = rejectionResponse(error);
+    if (rejection) {
+      return rejection;
+    }
+    console.error("Failed to delete application", error);
+    return jsonError("Impossible de supprimer le dossier. Réessayez dans un instant.", 500);
+  }
+}
 
 export async function PATCH(
   request: NextRequest,
@@ -210,6 +321,20 @@ export async function PATCH(
       if (typeof patch.memberMessage === "string") application.memberMessage = patch.memberMessage.trim();
       if (patch.amountPaid !== undefined && !plan.finalizing) {
         application.amountPaid = patch.amountPaid;
+      }
+      if (patch.closureReason !== undefined) {
+        const reason = patch.closureReason.trim();
+        if (application.status === "rejected") {
+          application.rejectionReason = reason;
+        } else if (application.status === "cancelled" || plan.cancelling) {
+          application.cancellationReason = reason;
+        } else {
+          throw new TransitionRejection(
+            "Un motif ne peut être enregistré que sur un dossier refusé ou désinscrit.",
+            409,
+          );
+        }
+        pushHistory(application, { by: actor, action: "closure_reason", note: reason || "motif retiré" });
       }
 
       applyTransition(data, application, plan, patch, { actor });
